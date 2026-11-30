@@ -964,6 +964,16 @@ document.addEventListener("click", (ev) => {
   const d = el.dataset;
 
   switch (act) {
+    case "home":
+      // El logo de la cabecera lleva al inicio: Vender, con las carpetas.
+      if (!$("#sheet").hidden) closeSheet();
+      state.tab = "sales";
+      state.sellCat = null;
+      state.search = "";
+      state.confirm = null;
+      window.scrollTo(0, 0);
+      render();
+      break;
     case "go":
       // Los enlaces antiguos a Productos y Ajustes van a su sitio nuevo.
       if (d.tab === "products") { state.tab = "stock"; state.stockView = "products"; }

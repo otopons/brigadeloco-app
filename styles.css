@@ -92,6 +92,21 @@ header.top {
 }
 /* Franja de la barra de estado del móvil, del color de la cabecera. */
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe-top); z-index: 21; background: var(--navy); }
+/* Fondo: el «10» del grupo, muy suave, fijo en el centro y en todas las páginas.
+   Va como marca de agua por encima de las tarjetas (si fuera detrás, en las páginas llenas
+   no se vería), pero por debajo de la cabecera, el menú, el carrito y las hojas.
+   No recibe toques (pointer-events). */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: url("img/logo-10.png") center 55% / min(78vw, 460px) no-repeat;
+  opacity: .07;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body::after { filter: invert(1); opacity: .06; } }
+:root[data-theme="dark"] body::after { filter: invert(1); opacity: .06; }
 .top-inner {
   max-width: 980px;
   margin: 0 auto;
@@ -101,6 +116,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe
   justify-content: space-between;
   gap: 12px;
 }
+.logo-home { background: none; border: 0; padding: 0; margin: 0; display: block; cursor: pointer; }
+.logo-home:active { opacity: .75; }
 .logo { height: 40px; width: auto; max-width: 52vw; display: block; object-fit: contain; }
 .top-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; }
 .concert-chip {
