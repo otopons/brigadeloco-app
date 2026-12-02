@@ -243,6 +243,7 @@ function render() {
     stockCache = null;
     renderChrome();
     renderMain();
+    refreshConcertSheet();
   });
 }
 
@@ -748,7 +749,8 @@ function concertRow(c) {
   const active = c.id === state.settings.aktiboa;
   const confirming = state.confirm === "concert:" + c.id;
   return `<div class="concert-row ${active ? "active" : ""}">
-    <div><b>${esc(c.izena)}</b><div class="small muted">${esc(fmtDate(c.data))}</div></div>
+    <button class="concert-open" type="button" data-act="openConcert" data-id="${esc(c.id)}">
+      <b>${esc(c.izena)}</b><span class="small muted">${esc(fmtDate(c.data))} · ${esc(t("ev.open"))} ›</span></button>
     <div class="row">${active ? `<span class="pill">${esc(t("set.concertActive"))}</span>`
       : `<button class="btn small secondary" type="button" data-act="useConcert" data-id="${esc(c.id)}">${esc(t("set.concertUse"))}</button>`}
       <button class="btn small danger" type="button" data-act="askDelConcert" data-id="${esc(c.id)}" aria-label="${esc(t("set.concertDelete"))}">✕</button></div>
@@ -778,9 +780,163 @@ function viewAgenda() {
   return html;
 }
 
+// ---------- Ventas y gastos de cada concierto ----------
+// Los gastos van dentro del concierto: gastuak = { id: { kontzeptua, zenbatekoa (céntimos), ezabatua } }.
+// Cada gasto tiene su clave, así dos móviles apuntando a la vez no se pisan.
+function expensesOf(c) {
+  return Object.entries((c && c.gastuak) || {})
+    .map(([id, g]) => ({ id, ...g }))
+    .filter((g) => !g.ezabatua)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+function concertTotals(c) {
+  const sales = state.sales.filter((s) => !s.ezeztatua && s.kontzertua === c.id);
+  const income = sales.reduce((n, s) => n + (Number(s.guztira) || 0), 0);
+  const spent = expensesOf(c).reduce((n, g) => n + (Number(g.zenbatekoa) || 0), 0);
+  return { sales, income, spent, result: income - spent };
+}
+
+function signedMoney(cents) { return (cents < 0 ? "−" : "") + money(Math.abs(cents)); }
+
+function resultKpis(income, spent) {
+  return `<div class="kpis">
+    <div class="kpi"><small>${esc(t("ev.income"))}</small><b>${esc(money(income))}</b></div>
+    <div class="kpi"><small>${esc(t("ev.spent"))}</small><b>${esc(money(spent))}</b></div>
+    <div class="kpi main"><small>${esc(t("ev.result"))}</small><b>${esc(signedMoney(income - spent))}</b></div></div>`;
+}
+
+// Barras horizontales, todas en la misma escala. rows: [{ label, value, kind }]
+function barChart(rows, label) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return `<div class="hbars" role="img" aria-label="${esc(label + ": " + rows.map((r) => r.label + " " + money(r.value)).join(", "))}">${rows.map((r) => `
+    <div class="hbar"><span class="hbar-label">${esc(r.label)}</span><span class="hbar-value">${esc(money(r.value))}</span>
+      <span class="hbar-track">${r.value > 0 ? `<i class="${r.kind}" style="width:${Math.max(1, (r.value / max) * 100)}%"></i>` : ""}</span></div>`).join("")}</div>`;
+}
+
+let concertSheetId = null;
+
+function sheetConcert() {
+  const c = concertById(concertSheetId);
+  if (!c) return "";
+  const tot = concertTotals(c);
+  const expenses = expensesOf(c);
+  const byCat = new Map();
+  tot.sales.forEach((s) => (s.lerroak || []).forEach((l) => {
+    const cat = productCat(productById(l.p) || { izena: l.izena, tallak: [l.talla] });
+    byCat.set(cat, (byCat.get(cat) || 0) + (Number(l.prezioa) || 0) * (Number(l.kop) || 0));
+  }));
+  const spentRows = new Map();
+  expenses.forEach((g) => spentRows.set(g.kontzeptua, (spentRows.get(g.kontzeptua) || 0) + (Number(g.zenbatekoa) || 0)));
+  let html = `<div class="row spread"><h2 id="sheetTitle">${esc(c.izena)}</h2><span class="muted small">${esc(fmtDate(c.data))}</span></div>`;
+  html += resultKpis(tot.income, tot.spent);
+  html += `<section class="chart-block"><h3>${esc(t("ev.chartTitle"))}</h3>${tot.income || tot.spent
+    ? barChart([{ label: t("ev.income"), value: tot.income, kind: "income" }, { label: t("ev.spent"), value: tot.spent, kind: "spent" }], t("ev.chartTitle"))
+    : `<p class="muted">${esc(t("ev.empty"))}</p>`}</section>`;
+  if (byCat.size) {
+    html += `<section class="chart-block"><h3>${esc(t("ev.byCat"))}</h3>${barChart(
+      CATEGORIES.map((cat) => ({ label: t("cat." + cat), value: byCat.get(cat) || 0, kind: "income" })), t("ev.byCat"))}</section>`;
+  }
+  if (spentRows.size > 1) {
+    html += `<section class="chart-block"><h3>${esc(t("ev.byExpense"))}</h3>${barChart(
+      [...spentRows].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value, kind: "spent" })), t("ev.byExpense"))}</section>`;
+  }
+  html += `<section class="chart-block"><h3>${esc(t("ev.expenses"))}</h3>
+    ${expenses.length ? `<div class="list">${expenses.map((g) => `<div class="expense-row"><span>${esc(g.kontzeptua)}</span>
+      <span class="amount">${esc(money(g.zenbatekoa))}</span>
+      ${state.confirm === "expense:" + g.id
+        ? `<div class="confirm"><span>${esc(t("ev.removeAsk"))}</span>
+           <button class="btn small danger" type="button" data-act="removeExpense" data-id="${esc(g.id)}">${esc(t("cart.remove"))}</button>
+           <button class="btn small secondary" type="button" data-act="noRemoveExpense">${esc(t("common.cancel"))}</button></div>`
+        : `<button class="btn small danger" type="button" data-act="askRemoveExpense" data-id="${esc(g.id)}" aria-label="${esc(t("cart.remove"))} ${esc(g.kontzeptua)}">✕</button>`}
+      </div>`).join("")}</div>` : `<p class="muted small">${esc(t("ev.noExpenses"))}</p>`}
+    <div class="row"><div class="field grow" style="flex:2 1 150px"><label for="gName">${esc(t("ev.concept"))}</label><input type="text" id="gName" autocomplete="off" placeholder="${esc(t("ev.conceptHint"))}"></div>
+      <div class="field grow" style="flex:1 1 100px"><label for="gAmount">${esc(t("ev.amount"))}</label><input type="text" inputmode="decimal" id="gAmount" autocomplete="off" placeholder="0,00"></div></div>
+    <button class="btn" type="button" data-act="addExpense">${esc(t("ev.add"))}</button></section>`;
+  html += `<button class="btn secondary" type="button" data-act="closeSheet">${esc(t("common.close"))}</button>`;
+  return html;
+}
+
+// Repinta la hoja del concierto, salvo si alguien está escribiendo en ella.
+function refreshConcertSheet(force = false) {
+  if (!concertSheetId) return;
+  if (!concertById(concertSheetId)) { closeSheet(); return; }
+  if (!force && ["gName", "gAmount"].some((id) => document.activeElement?.id === id || $("#" + id)?.value)) return;
+  $("#sheetBody").innerHTML = sheetConcert();
+}
+
+function addExpense() {
+  if (!guardWrite()) return;
+  const name = $("#gName").value.trim();
+  const amount = parseMoney($("#gAmount").value);
+  if (!name) { toast(t("ev.needConcept")); $("#gName").focus(); return; }
+  if (!amount) { toast(t("ev.needAmount")); $("#gAmount").focus(); return; }
+  Store.update(COL.concerts, concertSheetId, { gastuak: { [Store.newId()]: { kontzeptua: name, zenbatekoa: amount } } });
+  refreshConcertSheet(true);
+}
+
+// ---------- Gráfica general ----------
+let trendSelected = null;
+
+function trendData() {
+  return state.concerts.map((c) => ({ c, ...concertTotals(c) }))
+    .filter((r) => r.income || r.spent)
+    .sort((a, b) => String(a.c.data).localeCompare(String(b.c.data)));
+}
+
+function niceMax(cents) {
+  const v = Math.max(1, cents / 100);
+  const pow = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 4, 5, 10].map((m) => m * pow).find((m) => m >= v) * 100;
+}
+
+function viewTrend() {
+  const all = trendData();
+  const loose = state.sales.filter((s) => !s.ezeztatua && (!s.kontzertua || !concertById(s.kontzertua)))
+    .reduce((n, s) => n + (Number(s.guztira) || 0), 0);
+  const income = all.reduce((n, r) => n + r.income, 0) + loose;
+  const spent = all.reduce((n, r) => n + r.spent, 0);
+  let html = `<section class="panel"><h3>${esc(t("trend.title"))}</h3>${resultKpis(income, spent)}`;
+  if (!all.length) return html + `<p class="muted">${esc(t("ev.empty"))}</p></section>`;
+
+  const rows = all.slice(-6);
+  const sel = rows.find((r) => r.c.id === trendSelected) || rows[rows.length - 1];
+  const W = 320, H = 190, L = 46, T = 10, B = 24;
+  const max = niceMax(Math.max(...rows.map((r) => Math.max(r.income, r.spent))));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const step = (W - L) / rows.length;
+  const bw = Math.min(18, (step - 12) / 2);
+  const col = (x, v, kind) => {
+    if (v <= 0) return "";
+    const top = y(v), base = y(0), r = Math.min(4, base - top, bw / 2);
+    return `<path class="${kind}" d="M${x} ${base}V${top + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${base}Z"/>`;
+  };
+  html += `<div class="legend"><span><i class="income"></i>${esc(t("ev.income"))}</span><span><i class="spent"></i>${esc(t("ev.spent"))}</span></div>
+    <svg class="trend" viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(t("trend.title"))}">
+    ${[0, max / 2, max].map((v) => `<line class="gridline" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/>
+      <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${esc(moneyShort(v))}</text>`).join("")}
+    ${rows.map((r, i) => {
+      const cx = L + step * i + step / 2;
+      const [, m, d] = String(r.c.data || "").split("-");
+      return `<g class="trend-group ${r === sel ? "selected" : ""}" data-act="trendSelect" data-id="${esc(r.c.id)}" role="button" tabindex="0" aria-pressed="${r === sel}"
+        aria-label="${esc(`${r.c.izena}, ${t("ev.income")} ${money(r.income)}, ${t("ev.spent")} ${money(r.spent)}`)}">
+        <rect class="hit" x="${L + step * i + 1}" y="${T}" width="${step - 2}" height="${H - T}" rx="6"/>
+        ${col(cx - bw - 1, r.income, "income")}${col(cx + 1, r.spent, "spent")}
+        <text x="${cx}" y="${H - 7}" text-anchor="middle">${esc(m && d ? `${m}/${d}` : "—")}</text></g>`;
+    }).join("")}</svg>
+    <p class="trend-detail" aria-live="polite"><b>${esc(sel.c.izena)}</b> · ${esc(fmtDate(sel.c.data))}<br>
+      ${esc(t("ev.income"))} ${esc(money(sel.income))} · ${esc(t("ev.spent"))} ${esc(money(sel.spent))} · <b>${esc(t("ev.result"))} ${esc(signedMoney(sel.result))}</b></p>
+    <p class="muted small">${esc(t("trend.hint"))}</p>
+    <details><summary>${esc(t("trend.table"))}</summary><div class="table-wrap"><table class="trend-table">
+      <thead><tr><th>${esc(t("sum.concert"))}</th><th>${esc(t("ev.income"))}</th><th>${esc(t("ev.spent"))}</th><th>${esc(t("ev.result"))}</th></tr></thead>
+      <tbody>${[...all].reverse().map((r) => `<tr><td>${esc(r.c.izena)}</td><td>${esc(money(r.income))}</td><td>${esc(money(r.spent))}</td><td>${esc(signedMoney(r.result))}</td></tr>`).join("")}
+      ${loose ? `<tr><td>${esc(t("sum.noConcert"))}</td><td>${esc(money(loose))}</td><td>${esc(money(0))}</td><td>${esc(money(loose))}</td></tr>` : ""}</tbody></table></div></details></section>`;
+  return html;
+}
+
 // ---------- Finanzas ----------
 function viewFinance() {
-  return `<h2>${esc(t("fin.title"))}</h2>` + viewSummary()
+  return `<h2>${esc(t("fin.title"))}</h2>` + viewTrend() + viewSummary()
     + soonPanel("fin.invoicesTitle", "fin.invoicesSoon")
     + soonPanel("fin.balanceTitle", "fin.balanceSoon");
 }
@@ -947,6 +1103,8 @@ function openSheet(html) {
 }
 function closeSheet() {
   cartSheetOpen = false;
+  concertSheetId = null;
+  state.confirm = null;
   $("#sheet").hidden = true;
   $("#sheetBody").innerHTML = "";
   document.body.style.overflow = "";
@@ -1086,6 +1244,21 @@ document.addEventListener("click", (ev) => {
       render();
       break;
     }
+    case "openConcert":
+      concertSheetId = d.id;
+      state.confirm = null;
+      openSheet(sheetConcert());
+      break;
+    case "addExpense": addExpense(); break;
+    case "askRemoveExpense": state.confirm = "expense:" + d.id; refreshConcertSheet(true); break;
+    case "noRemoveExpense": state.confirm = null; refreshConcertSheet(true); break;
+    case "removeExpense":
+      if (!guardWrite()) break;
+      Store.update(COL.concerts, concertSheetId, { gastuak: { [d.id]: { ezabatua: true } } });
+      state.confirm = null;
+      refreshConcertSheet(true);
+      break;
+    case "trendSelect": trendSelected = d.id; render(); break;
     case "useConcert":
       if (!guardWrite()) break;
       saveSettings({ aktiboa: d.id });
@@ -1171,6 +1344,8 @@ document.addEventListener("change", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && !$("#sheet").hidden) closeSheet();
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target.closest?.(".trend-group")) { ev.preventDefault(); trendSelected = ev.target.closest(".trend-group").dataset.id; render(); }
+  if (ev.key === "Enter" && (ev.target.id === "gName" || ev.target.id === "gAmount")) { ev.preventDefault(); addExpense(); }
   if (ev.key === "Enter" && ev.target.id === "cName") { ev.preventDefault(); $('[data-act="addConcert"]').click(); }
 });
 

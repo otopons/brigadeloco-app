@@ -1,6 +1,8 @@
 /* Brigade Loco · Merch
    Colores del disco "Bide baten esanahia": azul marino, amarillo mostaza, granate, rojo y gris cemento. */
 :root {
+  --income: #2f6fc4;      /* gráficas: ventas */
+  --spent: #c8651b;       /* gráficas: gastos */
   --navy: #121a2c;
   --navy-2: #1c2740;
   --mustard: #e3a92a;
@@ -370,6 +372,8 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 
 /* ---------- ajustes ---------- */
 .concert-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.concert-open { background: none; border: 0; padding: 4px 0; text-align: left; display: grid; gap: 2px; min-width: 0; min-height: 44px; }
+.concert-open b { overflow-wrap: anywhere; }
 .concert-row:last-child { border-bottom: 0; }
 .concert-row.active b { color: var(--ink); }
 
@@ -457,3 +461,35 @@ body.has-cart .toast { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 100px
 
 /* Apartados que llegarán más adelante */
 .panel.soon { border-style: dashed; opacity: .85; }
+
+/* Gráficas de ventas y gastos */
+.chart-block { display: grid; gap: 10px; min-width: 0; }
+.hbars { display: grid; gap: 10px; }
+.hbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; font-size: 14px; }
+.hbar-label { overflow-wrap: anywhere; }
+.hbar-value { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hbar-track { grid-column: 1 / -1; height: 16px; border-left: 1px solid var(--line); }
+.hbar-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.hbar-track i.income, .legend i.income { background: var(--income); }
+.hbar-track i.spent, .legend i.spent { background: var(--spent); }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; }
+.trend { width: 100%; max-width: 560px; height: auto; display: block; }
+.trend text { fill: var(--muted); font-size: 11px; font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+.trend .gridline { stroke: var(--line); stroke-width: 1; }
+.trend path.income { fill: var(--income); }
+.trend path.spent { fill: var(--spent); }
+.trend .hit { fill: transparent; }
+.trend-group { cursor: pointer; }
+.trend-group.selected .hit { fill: var(--chip); }
+.trend-group.selected text { fill: var(--ink); font-weight: 700; }
+.trend-group:focus { outline: none; }
+.trend-group:focus-visible .hit { stroke: var(--accent); stroke-width: 2; }
+.trend-detail { margin: 0; }
+.table-wrap { overflow-x: auto; }
+.trend-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.trend-table th, .trend-table td { text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.trend-table th:first-child, .trend-table td:first-child { text-align: left; white-space: normal; }
+details summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.expense-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
